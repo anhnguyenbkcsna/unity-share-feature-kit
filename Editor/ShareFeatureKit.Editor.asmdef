@@ -1,0 +1,7 @@
+{
+  "name": "ShareFeatureKit.Editor",
+  "rootNamespace": "ShareFeatureKit.Editor",
+  "references": ["ShareFeatureKit.Core", "ShareFeatureKit.Unity"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": false
+}

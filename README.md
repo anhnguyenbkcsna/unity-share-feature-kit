@@ -1,23 +1,25 @@
 # Share Feature Kit
 
-Reusable game features for Unity, from idle games to tactics games. Made for Unity 6000.6. Version 0.1.0 holds the shared parts that every feature runs on:
+Reusable game features for Unity, from idle games to tactics games. Made for Unity 6000.6.
 
-| Part | What it does |
-|---|---|
-| `Signals` | The game reports what happened, such as `battle_won` |
-| `Goals` | Counts signals towards a target, resets daily or weekly, pays each reward once |
-| `Wallet` | Coins, gems and countable items |
-| `Inbox` | Holds rewards until the player claims them |
-| `FileStorage` | Saves on the device and keeps the previous save as a backup |
+| Feature | Where | What it does |
+|---|---|---|
+| 7-day login | `LoginCalendars` | One reward a day. Any number of days works, so it also makes a monthly calendar |
+| Daily and weekly quests, achievements | `Goals` | Count what the player does, reset on time and pay each reward once |
+| Quest chests | `Goals` | Claimed quests give points, and points open chests |
+| Wallet | `Wallet` | Coins, gems and countable items |
+| Reward inbox | `Inbox` | Holds rewards until the player claims them |
+| Red dots | `RedDots` | Counts what is ready to claim, for each button and tab |
 
-A daily quest, a weekly quest and an achievement are the same goal with a different **Reset**: Daily, Weekly or Never.
+Everything saves on the device. Leaderboards and the hour boss need a server, which is in [`Server~`](Server~/README.md).
 
 ## Set up
 
 1. In Unity, open **Window > Package Manager**, choose **+ > Install package from git URL** and enter
    `https://github.com/anhnguyenbkcsna/unity-share-feature-kit.git`. To try a branch, add `#branch-name` to the end.
-2. Choose **Assets > Create > Share Feature Kit > Config** and add your goals.
+2. Choose **Assets > Create > Share Feature Kit > Example Config**. It comes with a login calendar, quests, chests and achievements to change.
 3. In your first scene, add `FeatureKitRunner` to an empty object and give it the config.
+4. Open **Window > Share Feature Kit Viewer** and press Play. You can send signals and claim rewards there before your game has any screens.
 
 ## Use
 
@@ -26,27 +28,33 @@ using ShareFeatureKit;
 
 var kit = FeatureKitRunner.Kit;
 
-kit.Signals.Publish("battle_won");          // moves every goal that listens to battle_won
+kit.Signals.Publish("battle_won");             // moves every goal that listens to battle_won
+kit.Goals.TryClaim("daily_win_3");             // true if it paid, and it pays once
 
-if (kit.Goals.Status("daily_win_3") == GoalStatus.ReadyToClaim)
-    kit.Goals.TryClaim("daily_win_3");      // pays the wallet, once
+int day = kit.LoginCalendars.TryClaim("login_7_days"); // the day it paid, or 0
 
 long coins = kit.Wallet.Get("coin");
 bool bought = kit.Wallet.TrySpend("coin", 100);
 
 foreach (var message in kit.Inbox.Messages) { /* show it; claim with kit.Inbox.TryClaim(message.id) */ }
 
+bool showDot = kit.RedDots.IsOn("goals/daily"); // or "goals", "login", "inbox", or "" for everything
+kit.RedDots.Add("shop/free_gift", () => 1);     // a dot of your own
+
 var left = kit.Clock.TimeUntilReset(ResetPeriod.Daily); // for a countdown
 ```
 
-`Goals.Changed`, `Wallet.Changed` and `Inbox.Changed` tell your screens when to redraw.
+Each part has a `Changed` event that tells your screens when to redraw.
+
+**A quest chest** is a goal that listens to points. Give each daily quest a points signal such as `daily_points`, then add goals with that signal and targets of 20, 40 and 60.
 
 ## Good to know
 
 - Resets happen at one UTC hour for all players, set in the config. For midnight in Vietnam, use hour 17, and week start Sunday for a week that begins on Monday there (17:00 Sunday UTC is 00:00 Monday in Vietnam).
 - A finished reward that nobody claimed before the reset goes to the inbox.
 - Moving the phone's clock back gives nothing. Moving it forward does start a new day early: stopping that needs a server.
-- Don't change a goal's `id` after release, because saves use it to find the player's progress.
+- A player who misses a login day carries on where they were. Turn on **Restarts When Missed** to send them back to day 1.
+- Don't change the `id` of a goal or a login calendar after release, because saves use it to find the player's progress.
 - To save somewhere else, write a class that implements `IKitStorage`.
 
 ## Tests

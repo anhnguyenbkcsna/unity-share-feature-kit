@@ -1,8 +1,8 @@
 {
   "name": "com.anhnguyenbkcsna.share-feature-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Share Feature Kit",
-  "description": "Reusable game features (quests, achievements, wallet, reward inbox) that work the same way in any Unity game.",
+  "description": "Reusable game features (7-day login, quests, chests, achievements, wallet, reward inbox, red dots) that work the same way in any Unity game.",
   "unity": "6000.6",
   "dependencies": {}
 }

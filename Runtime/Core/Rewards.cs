@@ -19,6 +19,9 @@ namespace ShareFeatureKit
         /// <summary>Item id and its new balance.</summary>
         public event Action<string, long> Changed;
 
+        /// <summary>Ids of all items the player has had, including those at zero.</summary>
+        public IEnumerable<string> Items => _state.balances.Select(b => b.itemId);
+
         public long Get(string itemId)
         {
             var index = IndexOf(itemId);
