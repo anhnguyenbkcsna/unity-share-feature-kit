@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "share-feature-kit",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-22",
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "d1_databases": [
+    // database_id is filled in when the server first goes live.
+    { "binding": "DB", "database_name": "share-feature-kit", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "BOSS_FIGHT", "class_name": "BossFight" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BossFight"] }],
+  // Set with: npx wrangler secret put PLAYER_KEY
+  "secrets": { "required": ["PLAYER_KEY"] }
+}
