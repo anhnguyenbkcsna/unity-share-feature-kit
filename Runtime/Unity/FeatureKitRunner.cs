@@ -51,7 +51,7 @@ namespace ShareFeatureKit
         {
             if (_active != this || Time.unscaledTime < _nextRefresh) return;
             _nextRefresh = Time.unscaledTime + 1f;
-            Kit.Goals.Refresh();
+            Kit.Refresh();
         }
 
         private void OnApplicationPause(bool paused)

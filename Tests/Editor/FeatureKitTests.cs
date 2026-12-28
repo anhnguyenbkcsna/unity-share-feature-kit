@@ -302,6 +302,49 @@ namespace ShareFeatureKit.Tests
             Assert.Throws<ArgumentException>(() => new GoalDefinition("a", "s", 1, ResetPeriod.Daily, null, pointsSignal: "p"));
         }
 
+        [Test]
+        public void RedDotsFollowEverythingThatCanBeClaimed()
+        {
+            _calendars = new[] { Week() };
+            var kit = Open();
+            var changes = 0;
+            kit.RedDots.Changed += () => changes++;
+            Assert.AreEqual(1, kit.RedDots.Count());
+            Assert.IsTrue(kit.RedDots.IsOn("login"));
+
+            kit.LoginCalendars.TryClaim("week");
+            Assert.IsFalse(kit.RedDots.IsOn());
+            Assert.AreEqual(1, changes);
+
+            kit.Signals.Publish("battle_won", 5);
+            Assert.AreEqual(1, kit.RedDots.Count("goals/Daily"));
+            Assert.AreEqual(2, kit.RedDots.Count("goals"));
+            Assert.AreEqual(0, kit.RedDots.Count("goal"), "only whole path parts match");
+
+            _clock.UtcNow = _clock.UtcNow.AddDays(1);
+            kit.Refresh();
+            Assert.AreEqual(1, kit.RedDots.Count("goals"), "the weekly quest still waits");
+            Assert.AreEqual(1, kit.RedDots.Count("inbox"), "the daily reward moved to the inbox");
+            Assert.AreEqual(1, kit.RedDots.Count("login"), "a new login day");
+
+            var before = changes;
+            kit.Refresh();
+            Assert.AreEqual(before, changes, "no change, no event");
+        }
+
+        [Test]
+        public void AGameCanAddItsOwnRedDot()
+        {
+            var kit = Open();
+            var gifts = 0;
+            kit.RedDots.Add("shop/free_gift", () => gifts);
+            Assert.IsFalse(kit.RedDots.IsOn("shop"));
+            gifts = 2;
+            kit.RedDots.Refresh();
+            Assert.AreEqual(2, kit.RedDots.Count("shop"));
+            Assert.Throws<ArgumentException>(() => kit.RedDots.Add("shop/free_gift", () => 0));
+        }
+
         private static LoginCalendarDefinition Week(bool repeats = true, bool restarts = false) =>
             new LoginCalendarDefinition("week", Enumerable.Range(1, 7).Select(day => new[] { new Reward("gem", day) }), repeats, restarts);
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ShareFeatureKit
 {
@@ -46,6 +47,16 @@ namespace ShareFeatureKit
             Goals = new GoalTracker(definitions.Goals, _state, Signals, Clock, Wallet, Inbox, () => _hasUnsavedChanges = true, SaveNow);
             LoginCalendars = new LoginCalendars(definitions.LoginCalendars, _state, Clock, Wallet, SaveNow);
             Goals.Refresh();
+
+            RedDots = new RedDots();
+            foreach (var group in definitions.Goals.Select(g => g.Group).Distinct().ToArray())
+                RedDots.Add(group.Length == 0 ? "goals" : "goals/" + group, () => Goals.InGroup(group).Count(g => Goals.Status(g.Id) == GoalStatus.ReadyToClaim));
+            foreach (var calendar in LoginCalendars.All)
+                RedDots.Add("login/" + calendar.Id, () => LoginCalendars.CanClaim(calendar.Id) ? 1 : 0);
+            RedDots.Add("inbox", () => Inbox.Messages.Count);
+            Goals.Changed += _ => RedDots.Refresh();
+            LoginCalendars.Changed += _ => RedDots.Refresh();
+            Inbox.Changed += RedDots.Refresh;
         }
 
         public LoadResult LoadResult { get; }
@@ -55,6 +66,16 @@ namespace ShareFeatureKit
         public RewardInbox Inbox { get; }
         public GoalTracker Goals { get; }
         public LoginCalendars LoginCalendars { get; }
+
+        /// <summary>Paths: goals/(group), login/(calendar id) and inbox, plus any that the game adds.</summary>
+        public RedDots RedDots { get; }
+
+        /// <summary>Starts a new day where one is due and updates the red dots. FeatureKitRunner calls it once a second.</summary>
+        public void Refresh()
+        {
+            Goals.Refresh();
+            RedDots.Refresh();
+        }
 
         /// <summary>
         /// Saves progress that isn't saved yet. Call it when the game pauses or quits.
