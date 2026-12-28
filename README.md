@@ -13,6 +13,16 @@ Reusable game features for Unity, from idle games to tactics games. Made for Uni
 
 Everything saves on the device. Leaderboards and the hour boss need a server, which is in [`Server~`](Server~/README.md).
 
+## Work on the kit while you use it
+
+Clone this repository next to your game, and in the game's `Packages/manifest.json` add:
+
+```json
+"com.anhnguyenbkcsna.share-feature-kit": "file:../../unity-share-feature-kit"
+```
+
+The path starts from the game's `Packages` folder. Unity then reads the kit straight from the clone, so a `git pull` there or an edit to a file is enough: Unity picks it up when you switch back to it.
+
 ## Set up
 
 1. In Unity, open **Window > Package Manager**, choose **+ > Install package from git URL** and enter
