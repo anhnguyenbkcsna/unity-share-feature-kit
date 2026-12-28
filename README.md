@@ -43,7 +43,7 @@ var left = kit.Clock.TimeUntilReset(ResetPeriod.Daily); // for a countdown
 
 ## Good to know
 
-- Resets happen at one UTC hour for all players, set in the config. For midnight in Vietnam, use 17.
+- Resets happen at one UTC hour for all players, set in the config. For midnight in Vietnam, use hour 17, and week start Sunday for a week that begins on Monday there (17:00 Sunday UTC is 00:00 Monday in Vietnam).
 - A finished reward that nobody claimed before the reset goes to the inbox.
 - Moving the phone's clock back gives nothing. Moving it forward does start a new day early: stopping that needs a server.
 - Don't change a goal's `id` after release, because saves use it to find the player's progress.
