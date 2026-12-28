@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace ShareFeatureKit
@@ -22,16 +23,37 @@ namespace ShareFeatureKit
             public List<Reward> rewards = new List<Reward>();
         }
 
+        [Serializable]
+        public sealed class LoginDay
+        {
+            public List<Reward> rewards = new List<Reward>();
+        }
+
+        [Serializable]
+        public sealed class LoginCalendarEntry
+        {
+            [Tooltip("Never change this after release: saves use it to find the player's progress.")]
+            public string id;
+            [Tooltip("Start again at day 1 after the last day.")]
+            public bool repeats = true;
+            [Tooltip("Send the player back to day 1 when they miss a day.")]
+            public bool restartsWhenMissed;
+            public List<LoginDay> days = new List<LoginDay>();
+        }
+
         [Tooltip("Hour of the daily and weekly reset, in UTC.")]
         [Range(0, 23)] public int resetHourUtc;
         public DayOfWeek weekStart = DayOfWeek.Monday;
         public List<GoalEntry> goals = new List<GoalEntry>();
+        public List<LoginCalendarEntry> loginCalendars = new List<LoginCalendarEntry>();
 
         public FeatureKit CreateKit(IKitStorage storage, IClock clock = null)
         {
-            var definitions = new List<GoalDefinition>();
+            var definitions = new KitDefinitions();
             foreach (var entry in goals)
-                definitions.Add(new GoalDefinition(entry.id, entry.signal, entry.target, entry.reset, entry.rewards, entry.group));
+                definitions.Goals.Add(new GoalDefinition(entry.id, entry.signal, entry.target, entry.reset, entry.rewards, entry.group));
+            foreach (var entry in loginCalendars)
+                definitions.LoginCalendars.Add(new LoginCalendarDefinition(entry.id, entry.days.Select(d => d.rewards), entry.repeats, entry.restartsWhenMissed));
 
             var resetClock = new ResetClock(clock ?? new SystemClock(), TimeSpan.FromHours(resetHourUtc), weekStart);
             return new FeatureKit(definitions, storage, new JsonUtilitySerializer(), resetClock);

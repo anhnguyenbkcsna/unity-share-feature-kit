@@ -15,6 +15,13 @@ namespace ShareFeatureKit
         Unreadable
     }
 
+    /// <summary>What a game puts in its kit. Leave out what it doesn't use.</summary>
+    public sealed class KitDefinitions
+    {
+        public List<GoalDefinition> Goals { get; } = new List<GoalDefinition>();
+        public List<LoginCalendarDefinition> LoginCalendars { get; } = new List<LoginCalendarDefinition>();
+    }
+
     /// <summary>The one object a game talks to. Use it from Unity's main thread only.</summary>
     public sealed class FeatureKit
     {
@@ -23,9 +30,9 @@ namespace ShareFeatureKit
         private readonly KitState _state;
         private bool _hasUnsavedChanges;
 
-        public FeatureKit(IEnumerable<GoalDefinition> goals, IKitStorage storage, IKitSerializer serializer, ResetClock clock)
+        public FeatureKit(KitDefinitions definitions, IKitStorage storage, IKitSerializer serializer, ResetClock clock)
         {
-            if (goals == null) throw new ArgumentNullException(nameof(goals));
+            if (definitions == null) throw new ArgumentNullException(nameof(definitions));
             _storage = storage ?? throw new ArgumentNullException(nameof(storage));
             _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
             Clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -36,7 +43,8 @@ namespace ShareFeatureKit
             Signals = new SignalBus();
             Wallet = new Wallet(_state, SaveNow);
             Inbox = new RewardInbox(_state, Wallet, SaveNow);
-            Goals = new GoalTracker(goals, _state, Signals, Clock, Wallet, Inbox, () => _hasUnsavedChanges = true, SaveNow);
+            Goals = new GoalTracker(definitions.Goals, _state, Signals, Clock, Wallet, Inbox, () => _hasUnsavedChanges = true, SaveNow);
+            LoginCalendars = new LoginCalendars(definitions.LoginCalendars, _state, Clock, Wallet, SaveNow);
             Goals.Refresh();
         }
 
@@ -46,6 +54,7 @@ namespace ShareFeatureKit
         public Wallet Wallet { get; }
         public RewardInbox Inbox { get; }
         public GoalTracker Goals { get; }
+        public LoginCalendars LoginCalendars { get; }
 
         /// <summary>
         /// Saves progress that isn't saved yet. Call it when the game pauses or quits.
@@ -101,6 +110,8 @@ namespace ShareFeatureKit
                 return null;
             }
 
+            // Saves from version 0.1 have no calendars.
+            if (state != null && state.calendars == null) state.calendars = new List<LoginCalendarState>();
             if (state == null || state.balances == null || state.inbox == null || state.goals == null) return null;
             if (state.version > KitState.CurrentVersion)
                 throw new InvalidOperationException($"This save is from a newer version of the kit ({state.version}). Update the game to open it.");

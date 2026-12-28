@@ -15,6 +15,15 @@ namespace ShareFeatureKit
         public List<InboxMessage> inbox = new List<InboxMessage>();
         public long nextInboxId = 1;
         public List<GoalState> goals = new List<GoalState>();
+        public List<LoginCalendarState> calendars = new List<LoginCalendarState>();
+    }
+
+    [Serializable]
+    public sealed class LoginCalendarState
+    {
+        public string id;
+        public int claimedDays;
+        public long lastClaimDay;
     }
 
     [Serializable]

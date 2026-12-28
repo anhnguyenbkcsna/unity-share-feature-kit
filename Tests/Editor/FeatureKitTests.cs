@@ -32,7 +32,8 @@ namespace ShareFeatureKit.Tests
                 nextInboxId = s.nextInboxId,
                 balances = s.balances.ToList(),
                 inbox = s.inbox.Select(m => new InboxMessage { id = m.id, source = m.source, rewards = m.rewards.ToList() }).ToList(),
-                goals = s.goals.Select(g => new GoalState { id = g.id, progress = g.progress, claimed = g.claimed, reset = g.reset, period = g.period }).ToList()
+                goals = s.goals.Select(g => new GoalState { id = g.id, progress = g.progress, claimed = g.claimed, reset = g.reset, period = g.period }).ToList(),
+                calendars = s.calendars?.Select(c => new LoginCalendarState { id = c.id, claimedDays = c.claimedDays, lastClaimDay = c.lastClaimDay }).ToList()
             };
         }
 
@@ -40,11 +41,13 @@ namespace ShareFeatureKit.Tests
         private CopySerializer _serializer;
         private string _folder;
         private string _file;
+        private LoginCalendarDefinition[] _calendars;
 
         [SetUp]
         public void SetUp()
         {
             _clock = new FakeClock();
+            _calendars = new LoginCalendarDefinition[0];
             _serializer = new CopySerializer();
             _folder = Path.Combine(Path.GetTempPath(), "feature-kit-" + Guid.NewGuid().ToString("N"));
             _file = Path.Combine(_folder, "save.json");
@@ -63,7 +66,10 @@ namespace ShareFeatureKit.Tests
         {
             if (goals.Length == 0)
                 goals = new[] { Goal("daily", 3, ResetPeriod.Daily), Goal("weekly", 5, ResetPeriod.Weekly, 200), Goal("achievement", 7, ResetPeriod.Never, 1000) };
-            return new FeatureKit(goals, new FileStorage(_file), _serializer, new ResetClock(_clock));
+            var definitions = new KitDefinitions();
+            definitions.Goals.AddRange(goals);
+            definitions.LoginCalendars.AddRange(_calendars);
+            return new FeatureKit(definitions, new FileStorage(_file), _serializer, new ResetClock(_clock));
         }
 
         [Test]
@@ -259,6 +265,62 @@ namespace ShareFeatureKit.Tests
 
             kit = Open();
             Assert.AreEqual(2, kit.Goals.Progress("achievement"));
+        }
+
+        private static LoginCalendarDefinition Week(bool repeats = true, bool restarts = false) =>
+            new LoginCalendarDefinition("week", Enumerable.Range(1, 7).Select(day => new[] { new Reward("gem", day) }), repeats, restarts);
+
+        [Test]
+        public void LoginGivesOneRewardADayForSevenDaysAndThenStartsAgain()
+        {
+            _calendars = new[] { Week() };
+            var kit = Open();
+            for (var day = 1; day <= 7; day++)
+            {
+                Assert.AreEqual(LoginDayStatus.ReadyToClaim, kit.LoginCalendars.DayStatus("week", day));
+                Assert.AreEqual(day, kit.LoginCalendars.TryClaim("week"));
+                Assert.AreEqual(0, kit.LoginCalendars.TryClaim("week"));
+                Assert.AreEqual(LoginDayStatus.Claimed, kit.LoginCalendars.DayStatus("week", day));
+                kit = Open();
+                Assert.AreEqual(0, kit.LoginCalendars.TryClaim("week"));
+                _clock.UtcNow = _clock.UtcNow.AddDays(1);
+            }
+            Assert.AreEqual(28, kit.Wallet.Get("gem"));
+            Assert.AreEqual(LoginDayStatus.Locked, kit.LoginCalendars.DayStatus("week", 7));
+            Assert.AreEqual(1, kit.LoginCalendars.TryClaim("week"));
+        }
+
+        [Test]
+        public void LoginThatDoesNotRepeatEndsAfterTheLastDay()
+        {
+            _calendars = new[] { Week(repeats: false) };
+            var kit = Open();
+            for (var day = 1; day <= 7; day++, _clock.UtcNow = _clock.UtcNow.AddDays(1)) Assert.AreEqual(day, kit.LoginCalendars.TryClaim("week"));
+            Assert.IsFalse(kit.LoginCalendars.CanClaim("week"));
+            Assert.AreEqual(LoginDayStatus.Claimed, kit.LoginCalendars.DayStatus("week", 7));
+        }
+
+        [TestCase(false, 3)]
+        [TestCase(true, 1)]
+        public void AMissedLoginDayCarriesOnOrRestarts(bool restarts, int expectedDay)
+        {
+            _calendars = new[] { Week(restarts: restarts) };
+            var kit = Open();
+            kit.LoginCalendars.TryClaim("week");
+            _clock.UtcNow = _clock.UtcNow.AddDays(1);
+            Assert.AreEqual(2, kit.LoginCalendars.TryClaim("week"));
+            _clock.UtcNow = _clock.UtcNow.AddDays(2);
+            Assert.AreEqual(expectedDay, kit.LoginCalendars.TryClaim("week"));
+        }
+
+        [Test]
+        public void MovingTheClockBackGivesNoLoginReward()
+        {
+            _calendars = new[] { Week() };
+            var kit = Open();
+            kit.LoginCalendars.TryClaim("week");
+            _clock.UtcNow = _clock.UtcNow.AddDays(-2);
+            Assert.AreEqual(0, kit.LoginCalendars.TryClaim("week"));
         }
 
         [Test]
