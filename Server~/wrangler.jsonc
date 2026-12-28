@@ -9,6 +9,8 @@
     { "binding": "DB", "database_name": "share-feature-kit", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
   "durable_objects": { "bindings": [{ "name": "BOSS_FIGHT", "class_name": "BossFight" }] },
+  // Every hour, because each board can have its own update hour. A missed run is caught up an hour later.
+  "triggers": { "crons": ["0 * * * *"] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BossFight"] }],
   // Set with: npx wrangler secret put PLAYER_KEY
   "secrets": { "required": ["PLAYER_KEY"] }

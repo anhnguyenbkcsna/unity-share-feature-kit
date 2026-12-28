@@ -1,6 +1,7 @@
-import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { createScheduledController, evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import worker from "../src/index";
 import type { BossConfig } from "../src/games";
 
 const base = "https://kit.test/v1";
@@ -29,24 +30,40 @@ describe("leaderboard", () => {
   const send = async (player: { headers: HeadersInit }, body: unknown) =>
     call("/games/demo/leaderboards/weekly/scores", { method: "POST", headers: player.headers, body: JSON.stringify(body) });
 
-  it("keeps each player's best score and shares ranks for equal scores", async () => {
+  const read = async (query = "", headers = {}) => (await call("/games/demo/leaderboards/weekly" + query, { headers })).json<any>();
+  const update = async (at: number) => {
+    await worker.scheduled(createScheduledController({ scheduledTime: new Date(at), cron: "0 * * * *" }), env);
+  };
+  const DAY = 86_400_000;
+
+  it("shows new scores only after the daily update, and keeps a season's final standings", async () => {
     const [a, b, c] = [await newPlayer(), await newPlayer(), await newPlayer()];
     await send(a, { score: 100, name: "An" });
-    await send(a, { score: 50, name: "An" });
+    expect((await (await send(a, { score: 50, name: "An" })).json<any>()).best).toBe(100);
     await send(b, { score: 200, name: "  B\u0000\u202Einh  " });
-    const last = await (await send(c, { score: 100, name: "x".repeat(50) })).json<any>();
-    expect(last.you).toEqual({ score: 100, rank: 2 });
+    await send(c, { score: 100, name: "x".repeat(50) });
+    const before = await read("", a.headers);
+    expect(before).toMatchObject({ updatedAt: null, top: [], you: null });
 
-    const board = await (await call("/games/demo/leaderboards/weekly", { headers: a.headers })).json<any>();
+    // Later today: the update for the current day.
+    await update(Date.now());
+    const board = await read("", a.headers);
     expect(board.top.map((row: any) => [row.rank, row.score])).toEqual([[1, 200], [2, 100], [2, 100]]);
     expect(board.top[0].name).toBe("Binh");
     expect(board.top.every((row: any) => row.name.length <= 20)).toBe(true);
-    expect(board.you).toEqual({ score: 100, rank: 2 });
+    expect(board.you).toMatchObject({ score: 100, rank: 2 });
+    expect(board.nextUpdateAt - board.updatedAt).toBe(DAY);
 
+    // A new score stays hidden when the hourly job runs again on the same day.
+    await send(a, { score: 300, name: "An" });
+    await update(Date.now());
+    expect((await read("", a.headers)).you.score).toBe(100);
+
+    // The update at the moment the season ends holds its final standings.
+    await update(board.season.endsAt);
+    expect((await read("", a.headers)).you).toMatchObject({ score: 300, rank: 1 });
     const other = await (await call("/games/demo/leaderboards/season")).json<any>();
-    const previous = await (await call("/games/demo/leaderboards/weekly?season=previous")).json<any>();
     expect(other.top).toEqual([]);
-    expect(previous.top).toEqual([]);
   });
 
   it("refuses bad scores, unknown boards and unknown games", async () => {

@@ -43,19 +43,35 @@ export interface FightTime {
   endsAt: number;
 }
 
-/** The fight that is on now, or the next one. */
-export function currentOrNextFight(boss: BossConfig, now: number): FightTime {
-  const today = Math.floor(now / DAY) * DAY;
+/** The last time that the clock showed this hour. */
+export function lastUpdateAt(hourUtc: number, now: number): number {
+  return Math.floor((now - hourUtc * HOUR) / DAY) * DAY + hourUtc * HOUR;
+}
+
+/** The fight that is on now, or the next one. Undefined when the event has no fight left. */
+export function currentOrNextFight(boss: BossConfig, now: number): FightTime | undefined {
+  // Before the event starts, look from its first day.
+  const from = Math.max(now, boss.from ? readDate(boss.from) : now);
+  const today = Math.floor(from / DAY) * DAY;
   let best: FightTime | undefined;
   // Yesterday counts too, because a fight can run past midnight.
   for (const day of [today - DAY, today, today + DAY]) {
     for (const hour of boss.spawnHoursUtc) {
       const fight = fightStartingAt(boss, day + hour * HOUR);
-      if (fight.endsAt > now && (!best || fight.startsAt < best.startsAt)) best = fight;
+      if (fight.endsAt > now && isInEvent(boss, fight) && (!best || fight.startsAt < best.startsAt)) best = fight;
     }
   }
-  if (!best) throw new Error("The boss has no spawn hours.");
   return best;
+}
+
+function isInEvent(boss: BossConfig, fight: FightTime): boolean {
+  return (!boss.from || fight.startsAt >= readDate(boss.from)) && (!boss.until || fight.startsAt < readDate(boss.until));
+}
+
+function readDate(text: string): number {
+  const time = Date.parse(text);
+  if (Number.isNaN(time)) throw new Error(`"${text}" is not a date.`);
+  return time;
 }
 
 /** Finds a fight that has started and whose result is still kept. */
