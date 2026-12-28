@@ -22,6 +22,8 @@ namespace ShareFeatureKit.Editor
             week.days.Add(new FeatureKitConfig.LoginDay { rewards = Rewards("gem", 100) });
             config.loginCalendars.Add(week);
 
+            config.timedGifts.Add(new FeatureKitConfig.TimedGiftEntry { id = "free_gift", waitHours = 8, rewards = Rewards("coin", 30) });
+
             AddQuest(config, "daily_win_3", "daily", "battle_won", 3, ResetPeriod.Daily, "daily_points", 20, Rewards("coin", 50));
             AddQuest(config, "daily_upgrade_1", "daily", "hero_upgraded", 1, ResetPeriod.Daily, "daily_points", 20, Rewards("coin", 50));
             AddQuest(config, "daily_spend_100", "daily", "coin_spent", 100, ResetPeriod.Daily, "daily_points", 20, Rewards("coin", 50));

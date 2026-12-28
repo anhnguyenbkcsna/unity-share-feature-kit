@@ -16,6 +16,14 @@ namespace ShareFeatureKit
         public long nextInboxId = 1;
         public List<GoalState> goals = new List<GoalState>();
         public List<LoginCalendarState> calendars = new List<LoginCalendarState>();
+        public List<TimedGiftState> gifts = new List<TimedGiftState>();
+    }
+
+    [Serializable]
+    public sealed class TimedGiftState
+    {
+        public string id;
+        public long lastClaimTicks;
     }
 
     [Serializable]

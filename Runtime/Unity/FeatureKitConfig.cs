@@ -44,11 +44,22 @@ namespace ShareFeatureKit
             public List<LoginDay> days = new List<LoginDay>();
         }
 
+        [Serializable]
+        public sealed class TimedGiftEntry
+        {
+            [Tooltip("Never change this after release: saves use it to find the player's progress.")]
+            public string id;
+            [Tooltip("Hours to wait after each claim. 0.5 is 30 minutes.")]
+            public float waitHours = 8;
+            public List<Reward> rewards = new List<Reward>();
+        }
+
         [Tooltip("Hour of the daily and weekly reset, in UTC.")]
         [Range(0, 23)] public int resetHourUtc;
         public DayOfWeek weekStart = DayOfWeek.Monday;
         public List<GoalEntry> goals = new List<GoalEntry>();
         public List<LoginCalendarEntry> loginCalendars = new List<LoginCalendarEntry>();
+        public List<TimedGiftEntry> timedGifts = new List<TimedGiftEntry>();
 
         public FeatureKit CreateKit(IKitStorage storage, IClock clock = null)
         {
@@ -57,6 +68,8 @@ namespace ShareFeatureKit
                 definitions.Goals.Add(new GoalDefinition(entry.id, entry.signal, entry.target, entry.reset, entry.rewards, entry.group, entry.pointsSignal, entry.points));
             foreach (var entry in loginCalendars)
                 definitions.LoginCalendars.Add(new LoginCalendarDefinition(entry.id, entry.days.Select(d => d.rewards), entry.repeats, entry.restartsWhenMissed));
+            foreach (var entry in timedGifts)
+                definitions.TimedGifts.Add(new TimedGiftDefinition(entry.id, TimeSpan.FromHours(entry.waitHours), entry.rewards));
 
             var resetClock = new ResetClock(clock ?? new SystemClock(), TimeSpan.FromHours(resetHourUtc), weekStart);
             return new FeatureKit(definitions, storage, new JsonUtilitySerializer(), resetClock);

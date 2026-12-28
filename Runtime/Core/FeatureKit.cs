@@ -21,6 +21,7 @@ namespace ShareFeatureKit
     {
         public List<GoalDefinition> Goals { get; } = new List<GoalDefinition>();
         public List<LoginCalendarDefinition> LoginCalendars { get; } = new List<LoginCalendarDefinition>();
+        public List<TimedGiftDefinition> TimedGifts { get; } = new List<TimedGiftDefinition>();
     }
 
     /// <summary>The one object a game talks to. Use it from Unity's main thread only.</summary>
@@ -46,6 +47,7 @@ namespace ShareFeatureKit
             Inbox = new RewardInbox(_state, Wallet, SaveNow);
             Goals = new GoalTracker(definitions.Goals, _state, Signals, Clock, Wallet, Inbox, () => _hasUnsavedChanges = true, SaveNow);
             LoginCalendars = new LoginCalendars(definitions.LoginCalendars, _state, Clock, Wallet, SaveNow);
+            TimedGifts = new TimedGifts(definitions.TimedGifts, _state, Clock, Wallet, () => _hasUnsavedChanges = true, SaveNow);
             Goals.Refresh();
 
             RedDots = new RedDots();
@@ -53,9 +55,12 @@ namespace ShareFeatureKit
                 RedDots.Add(group.Length == 0 ? "goals" : "goals/" + group, () => Goals.InGroup(group).Count(g => Goals.Status(g.Id) == GoalStatus.ReadyToClaim));
             foreach (var calendar in LoginCalendars.All)
                 RedDots.Add("login/" + calendar.Id, () => LoginCalendars.CanClaim(calendar.Id) ? 1 : 0);
+            foreach (var gift in TimedGifts.All)
+                RedDots.Add("gifts/" + gift.Id, () => TimedGifts.CanClaim(gift.Id) ? 1 : 0);
             RedDots.Add("inbox", () => Inbox.Messages.Count);
             Goals.Changed += _ => RedDots.Refresh();
             LoginCalendars.Changed += _ => RedDots.Refresh();
+            TimedGifts.Changed += _ => RedDots.Refresh();
             Inbox.Changed += RedDots.Refresh;
         }
 
@@ -66,8 +71,9 @@ namespace ShareFeatureKit
         public RewardInbox Inbox { get; }
         public GoalTracker Goals { get; }
         public LoginCalendars LoginCalendars { get; }
+        public TimedGifts TimedGifts { get; }
 
-        /// <summary>Paths: goals/(group), login/(calendar id) and inbox, plus any that the game adds.</summary>
+        /// <summary>Paths: goals/(group), login/(calendar id), gifts/(gift id) and inbox, plus any that the game adds.</summary>
         public RedDots RedDots { get; }
 
         /// <summary>Starts a new day where one is due and updates the red dots. FeatureKitRunner calls it once a second.</summary>
@@ -131,8 +137,12 @@ namespace ShareFeatureKit
                 return null;
             }
 
-            // Saves from version 0.1 have no calendars.
-            if (state != null && state.calendars == null) state.calendars = new List<LoginCalendarState>();
+            // Older saves don't have the features that came later.
+            if (state != null)
+            {
+                state.calendars ??= new List<LoginCalendarState>();
+                state.gifts ??= new List<TimedGiftState>();
+            }
             if (state == null || state.balances == null || state.inbox == null || state.goals == null) return null;
             if (state.version > KitState.CurrentVersion)
                 throw new InvalidOperationException($"This save is from a newer version of the kit ({state.version}). Update the game to open it.");

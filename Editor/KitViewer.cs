@@ -30,6 +30,7 @@ namespace ShareFeatureKit.Editor
             DrawSignal(kit);
             DrawWallet(kit);
             DrawLogin(kit);
+            DrawGifts(kit);
             DrawGoals(kit);
             DrawInbox(kit);
             GUILayout.EndScrollView();
@@ -66,6 +67,19 @@ namespace ShareFeatureKit.Editor
                     if (Button("Claim", status == LoginDayStatus.ReadyToClaim)) kit.LoginCalendars.TryClaim(calendar.Id);
                     GUILayout.EndHorizontal();
                 }
+            }
+        }
+
+        private static void DrawGifts(FeatureKit kit)
+        {
+            foreach (var gift in kit.TimedGifts.All)
+            {
+                Title(gift.Id, kit.RedDots.Count("gifts/" + gift.Id));
+                var left = kit.TimedGifts.TimeLeft(gift.Id);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"{Describe(gift.Rewards)}   " + (left > System.TimeSpan.Zero ? $"ready in {(int)left.TotalHours}h {left.Minutes}m {left.Seconds}s" : "ready"));
+                if (Button("Claim", left == System.TimeSpan.Zero)) kit.TimedGifts.TryClaim(gift.Id);
+                GUILayout.EndHorizontal();
             }
         }
 

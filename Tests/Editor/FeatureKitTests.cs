@@ -33,7 +33,8 @@ namespace ShareFeatureKit.Tests
                 balances = s.balances.ToList(),
                 inbox = s.inbox.Select(m => new InboxMessage { id = m.id, source = m.source, rewards = m.rewards.ToList() }).ToList(),
                 goals = s.goals.Select(g => new GoalState { id = g.id, progress = g.progress, claimed = g.claimed, reset = g.reset, period = g.period }).ToList(),
-                calendars = s.calendars?.Select(c => new LoginCalendarState { id = c.id, claimedDays = c.claimedDays, lastClaimDay = c.lastClaimDay }).ToList()
+                calendars = s.calendars?.Select(c => new LoginCalendarState { id = c.id, claimedDays = c.claimedDays, lastClaimDay = c.lastClaimDay }).ToList(),
+                gifts = s.gifts?.Select(g => new TimedGiftState { id = g.id, lastClaimTicks = g.lastClaimTicks }).ToList()
             };
         }
 
@@ -42,12 +43,14 @@ namespace ShareFeatureKit.Tests
         private string _folder;
         private string _file;
         private LoginCalendarDefinition[] _calendars;
+        private TimedGiftDefinition[] _gifts;
 
         [SetUp]
         public void SetUp()
         {
             _clock = new FakeClock();
             _calendars = new LoginCalendarDefinition[0];
+            _gifts = new TimedGiftDefinition[0];
             _serializer = new CopySerializer();
             _folder = Path.Combine(Path.GetTempPath(), "feature-kit-" + Guid.NewGuid().ToString("N"));
             _file = Path.Combine(_folder, "save.json");
@@ -69,6 +72,7 @@ namespace ShareFeatureKit.Tests
             var definitions = new KitDefinitions();
             definitions.Goals.AddRange(goals);
             definitions.LoginCalendars.AddRange(_calendars);
+            definitions.TimedGifts.AddRange(_gifts);
             return new FeatureKit(definitions, new FileStorage(_file), _serializer, new ResetClock(_clock));
         }
 
@@ -399,6 +403,40 @@ namespace ShareFeatureKit.Tests
             kit.LoginCalendars.TryClaim("week");
             _clock.UtcNow = _clock.UtcNow.AddDays(-2);
             Assert.AreEqual(0, kit.LoginCalendars.TryClaim("week"));
+        }
+
+        [Test]
+        public void TimedGiftComesBackAfterItsWait()
+        {
+            _gifts = new[] { new TimedGiftDefinition("gift", TimeSpan.FromHours(8), new[] { new Reward("coin", 30) }) };
+            var kit = Open();
+            Assert.IsTrue(kit.RedDots.IsOn("gifts"));
+            Assert.IsTrue(kit.TimedGifts.TryClaim("gift"));
+            Assert.IsFalse(kit.RedDots.IsOn("gifts"));
+
+            kit = Open();
+            Assert.AreEqual(TimeSpan.FromHours(8), kit.TimedGifts.TimeLeft("gift"));
+            _clock.UtcNow = _clock.UtcNow.AddHours(8).AddTicks(-1);
+            Assert.IsFalse(kit.TimedGifts.TryClaim("gift"));
+            _clock.UtcNow = _clock.UtcNow.AddTicks(1);
+            kit.Refresh();
+            Assert.IsTrue(kit.RedDots.IsOn("gifts"));
+            Assert.IsTrue(kit.TimedGifts.TryClaim("gift"));
+            Assert.AreEqual(60, kit.Wallet.Get("coin"));
+        }
+
+        [Test]
+        public void MovingTheClockBackNeverLocksATimedGiftForLongerThanItsWait()
+        {
+            _gifts = new[] { new TimedGiftDefinition("gift", TimeSpan.FromHours(8), new[] { new Reward("coin", 30) }) };
+            var kit = Open();
+            _clock.UtcNow = _clock.UtcNow.AddDays(30);
+            kit.TimedGifts.TryClaim("gift");
+            _clock.UtcNow = _clock.UtcNow.AddDays(-30);
+            Assert.IsFalse(kit.TimedGifts.TryClaim("gift"));
+            Assert.AreEqual(TimeSpan.FromHours(8), kit.TimedGifts.TimeLeft("gift"));
+            _clock.UtcNow = _clock.UtcNow.AddHours(8);
+            Assert.IsTrue(kit.TimedGifts.TryClaim("gift"));
         }
 
         [Test]
