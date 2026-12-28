@@ -1,0 +1,272 @@
+using System;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+
+namespace ShareFeatureKit.Tests
+{
+    public sealed class FeatureKitTests
+    {
+        private sealed class FakeClock : IClock
+        {
+            public DateTime UtcNow { get; set; } = new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc); // a Monday
+        }
+
+        /// <summary>Keeps a copy of each saved state. "damaged" stands for text that can't be read.</summary>
+        private sealed class CopySerializer : IKitSerializer
+        {
+            private readonly System.Collections.Generic.Dictionary<string, KitState> _saved = new System.Collections.Generic.Dictionary<string, KitState>();
+
+            public string Serialize(KitState s)
+            {
+                var key = "save " + _saved.Count;
+                _saved[key] = Copy(s);
+                return key;
+            }
+
+            public KitState Deserialize(string data) => _saved.TryGetValue(data, out var s) ? Copy(s) : throw new FormatException();
+
+            private static KitState Copy(KitState s) => new KitState
+            {
+                version = s.version,
+                nextInboxId = s.nextInboxId,
+                balances = s.balances.ToList(),
+                inbox = s.inbox.Select(m => new InboxMessage { id = m.id, source = m.source, rewards = m.rewards.ToList() }).ToList(),
+                goals = s.goals.Select(g => new GoalState { id = g.id, progress = g.progress, claimed = g.claimed, reset = g.reset, period = g.period }).ToList()
+            };
+        }
+
+        private FakeClock _clock;
+        private CopySerializer _serializer;
+        private string _folder;
+        private string _file;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _clock = new FakeClock();
+            _serializer = new CopySerializer();
+            _folder = Path.Combine(Path.GetTempPath(), "feature-kit-" + Guid.NewGuid().ToString("N"));
+            _file = Path.Combine(_folder, "save.json");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+        }
+
+        private static GoalDefinition Goal(string id, long target, ResetPeriod reset, long coins = 50) =>
+            new GoalDefinition(id, "battle_won", target, reset, new[] { new Reward("coin", coins) }, reset.ToString());
+
+        private FeatureKit Open(params GoalDefinition[] goals)
+        {
+            if (goals.Length == 0)
+                goals = new[] { Goal("daily", 3, ResetPeriod.Daily), Goal("weekly", 5, ResetPeriod.Weekly, 200), Goal("achievement", 7, ResetPeriod.Never, 1000) };
+            return new FeatureKit(goals, new FileStorage(_file), _serializer, new ResetClock(_clock));
+        }
+
+        [Test]
+        public void OneSignalMovesEveryGoalThatListens()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 2);
+            kit.Signals.Publish("something_else");
+            Assert.AreEqual(2, kit.Goals.Progress("daily"));
+            Assert.AreEqual(2, kit.Goals.Progress("weekly"));
+            Assert.AreEqual(2, kit.Goals.Progress("achievement"));
+        }
+
+        [Test]
+        public void ProgressStopsAtTheTargetEvenForHugeAmounts()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won");
+            kit.Signals.Publish("battle_won", long.MaxValue);
+            Assert.AreEqual(3, kit.Goals.Progress("daily"));
+            Assert.AreEqual(GoalStatus.ReadyToClaim, kit.Goals.Status("daily"));
+        }
+
+        [Test]
+        public void RewardIsPaidOnlyOnce()
+        {
+            var kit = Open();
+            Assert.IsFalse(kit.Goals.TryClaim("daily"));
+            kit.Signals.Publish("battle_won", 3);
+            Assert.IsTrue(kit.Goals.TryClaim("daily"));
+            Assert.IsFalse(kit.Goals.TryClaim("daily"));
+            Assert.AreEqual(50, kit.Wallet.Get("coin"));
+        }
+
+        [Test]
+        public void ClaimingAgainInsideTheWalletEventPaysNothing()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 3);
+            kit.Wallet.Changed += (item, amount) => Assert.IsFalse(kit.Goals.TryClaim("daily"));
+            Assert.IsTrue(kit.Goals.TryClaim("daily"));
+            Assert.AreEqual(50, kit.Wallet.Get("coin"));
+        }
+
+        [Test]
+        public void RewardCannotBeClaimedAgainAfterARestart()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 3);
+            kit.Goals.TryClaim("daily");
+
+            kit = Open(); // no Save() call: a claim saves itself
+            Assert.AreEqual(LoadResult.Loaded, kit.LoadResult);
+            Assert.AreEqual(GoalStatus.Claimed, kit.Goals.Status("daily"));
+            Assert.IsFalse(kit.Goals.TryClaim("daily"));
+            Assert.AreEqual(50, kit.Wallet.Get("coin"));
+        }
+
+        [Test]
+        public void DailyResetsAtMidnightAndTheOthersDoNot()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 2);
+            _clock.UtcNow = new DateTime(2026, 12, 28, 23, 59, 59, DateTimeKind.Utc);
+            Assert.AreEqual(2, kit.Goals.Progress("daily"));
+            _clock.UtcNow = new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Utc);
+            Assert.AreEqual(0, kit.Goals.Progress("daily"));
+            Assert.AreEqual(2, kit.Goals.Progress("weekly"));
+            Assert.AreEqual(2, kit.Goals.Progress("achievement"));
+        }
+
+        [Test]
+        public void WeeklyResetsOnMonday()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 2);
+            _clock.UtcNow = new DateTime(2027, 1, 3, 23, 59, 59, DateTimeKind.Utc);
+            Assert.AreEqual(2, kit.Goals.Progress("weekly"));
+            _clock.UtcNow = new DateTime(2027, 1, 4, 0, 0, 0, DateTimeKind.Utc);
+            Assert.AreEqual(0, kit.Goals.Progress("weekly"));
+        }
+
+        [Test]
+        public void FinishedButUnclaimedRewardGoesToTheInboxOnce()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 3);
+            kit.Save();
+            _clock.UtcNow = _clock.UtcNow.AddDays(3);
+
+            kit = Open();
+            kit = Open();
+            Assert.AreEqual(1, kit.Inbox.Messages.Count);
+            var message = kit.Inbox.Messages[0];
+            Assert.AreEqual("daily", message.source);
+            Assert.IsTrue(kit.Inbox.TryClaim(message.id));
+            Assert.IsFalse(kit.Inbox.TryClaim(message.id));
+            Assert.AreEqual(50, kit.Wallet.Get("coin"));
+        }
+
+        [Test]
+        public void MovingTheClockBackDoesNotRestartAClaimedGoal()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 3);
+            kit.Goals.TryClaim("daily");
+            _clock.UtcNow = _clock.UtcNow.AddDays(-1);
+            Assert.AreEqual(GoalStatus.Claimed, kit.Goals.Status("daily"));
+            _clock.UtcNow = _clock.UtcNow.AddDays(1);
+            Assert.AreEqual(GoalStatus.Claimed, kit.Goals.Status("daily"));
+        }
+
+        [TestCase(DayOfWeek.Monday)]
+        [TestCase(DayOfWeek.Wednesday)]
+        [TestCase(DayOfWeek.Sunday)]
+        public void PeriodsChangeExactlyAtTheResetMoment(DayOfWeek weekStart)
+        {
+            var resetAt = TimeSpan.FromHours(5);
+            var clock = new ResetClock(_clock, resetAt, weekStart);
+            for (var hour = 0; hour < 24 * 15; hour++)
+            {
+                _clock.UtcNow = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Utc).AddHours(hour);
+                foreach (var period in new[] { ResetPeriod.Daily, ResetPeriod.Weekly })
+                {
+                    var start = _clock.UtcNow;
+                    var before = clock.CurrentPeriod(period);
+                    var left = clock.TimeUntilReset(period).Value;
+                    Assert.Greater(left, TimeSpan.Zero);
+
+                    _clock.UtcNow = start + left - TimeSpan.FromTicks(1);
+                    Assert.AreEqual(before, clock.CurrentPeriod(period));
+                    _clock.UtcNow = start + left;
+                    Assert.AreEqual(before + 1, clock.CurrentPeriod(period));
+                    Assert.AreEqual(resetAt, _clock.UtcNow.TimeOfDay);
+                    if (period == ResetPeriod.Weekly) Assert.AreEqual(weekStart, _clock.UtcNow.DayOfWeek);
+                    _clock.UtcNow = start;
+                }
+            }
+            Assert.IsNull(clock.TimeUntilReset(ResetPeriod.Never));
+        }
+
+        [Test]
+        public void WalletNeverGoesBelowZeroOrWrapsRound()
+        {
+            var kit = Open();
+            kit.Wallet.Add("gem", 10);
+            Assert.IsFalse(kit.Wallet.TrySpend("gem", 11));
+            Assert.IsTrue(kit.Wallet.TrySpend("gem", 4));
+            Assert.AreEqual(6, kit.Wallet.Get("gem"));
+            kit.Wallet.Add("gem", long.MaxValue);
+            Assert.AreEqual(long.MaxValue, kit.Wallet.Get("gem"));
+            Assert.Throws<ArgumentOutOfRangeException>(() => kit.Wallet.Add("gem", -1));
+        }
+
+        [Test]
+        public void DamagedSaveFallsBackToTheBackupAndIsKept()
+        {
+            var kit = Open();
+            kit.Wallet.Add("coin", 5);
+            kit.Wallet.Add("coin", 5);
+            File.WriteAllText(_file, "damaged");
+
+            kit = Open();
+            Assert.AreEqual(LoadResult.RestoredFromBackup, kit.LoadResult);
+            Assert.AreEqual(5, kit.Wallet.Get("coin"));
+            Assert.AreEqual("damaged", File.ReadAllText(_file + ".damaged"));
+        }
+
+        [Test]
+        public void CrashBetweenTheTwoFileMovesLosesOnlyTheLastSave()
+        {
+            var kit = Open();
+            kit.Wallet.Add("coin", 5);
+            File.Move(_file, _file + ".bak");
+
+            kit = Open();
+            Assert.AreEqual(LoadResult.RestoredFromBackup, kit.LoadResult);
+            Assert.AreEqual(5, kit.Wallet.Get("coin"));
+        }
+
+        [Test]
+        public void AddingRemovingAndChangingGoalsKeepsTheRestOfTheSave()
+        {
+            var kit = Open();
+            kit.Signals.Publish("battle_won", 2);
+            kit.Save();
+
+            kit = Open(Goal("daily", 3, ResetPeriod.Weekly), Goal("new", 4, ResetPeriod.Daily));
+            Assert.AreEqual(2, kit.Goals.Progress("daily"));
+            Assert.AreEqual(0, kit.Goals.Progress("new"));
+            kit.Signals.Publish("battle_won");
+            kit.Save();
+
+            kit = Open();
+            Assert.AreEqual(2, kit.Goals.Progress("achievement"));
+        }
+
+        [Test]
+        public void WrongSettingsAreRefused()
+        {
+            Assert.Throws<ArgumentException>(() => Open(Goal("same", 1, ResetPeriod.Daily), Goal("same", 1, ResetPeriod.Daily)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Goal("zero", 0, ResetPeriod.Daily));
+            Assert.Throws<ArgumentException>(() => Open().Goals.TryClaim("missing"));
+        }
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "ShareFeatureKit.Core",
+  "rootNamespace": "ShareFeatureKit",
+  "references": [],
+  "autoReferenced": true,
+  "noEngineReferences": true
+}
