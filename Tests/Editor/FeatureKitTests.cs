@@ -267,6 +267,41 @@ namespace ShareFeatureKit.Tests
             Assert.AreEqual(2, kit.Goals.Progress("achievement"));
         }
 
+        [Test]
+        public void ClaimedQuestsFillTheChestsAndBothResetTogether()
+        {
+            GoalDefinition Quest(string id, string signal) =>
+                new GoalDefinition(id, signal, 1, ResetPeriod.Daily, new[] { new Reward("coin", 10) }, "daily", "daily_points", 20);
+            GoalDefinition Chest(int points) =>
+                new GoalDefinition("chest_" + points, "daily_points", points, ResetPeriod.Daily, new[] { new Reward("gem", points) }, "daily_chests");
+            var goals = new[] { Quest("win", "battle_won"), Quest("upgrade", "hero_upgraded"), Chest(20), Chest(40), Chest(60) };
+
+            var kit = Open(goals);
+            kit.Signals.Publish("battle_won");
+            Assert.AreEqual(0, kit.Goals.Progress("chest_20"), "points come from claiming, not from finishing");
+            Assert.IsTrue(kit.Goals.TryClaim("win"));
+
+            kit = Open(goals); // no Save() call: the points are saved with the claim
+            Assert.AreEqual(20, kit.Goals.Progress("chest_40"));
+            Assert.IsTrue(kit.Goals.TryClaim("chest_20"));
+            Assert.IsFalse(kit.Goals.TryClaim("chest_40"));
+            kit.Signals.Publish("hero_upgraded");
+            kit.Goals.TryClaim("upgrade");
+            Assert.AreEqual(GoalStatus.ReadyToClaim, kit.Goals.Status("chest_40"));
+
+            _clock.UtcNow = _clock.UtcNow.AddDays(1);
+            Assert.AreEqual(0, kit.Goals.Progress("chest_60"));
+            Assert.AreEqual("chest_40", kit.Inbox.Messages.Single().source);
+            Assert.AreEqual(20, kit.Wallet.Get("gem"));
+        }
+
+        [Test]
+        public void PointsNeedASignalAndTheOtherWayRound()
+        {
+            Assert.Throws<ArgumentException>(() => new GoalDefinition("a", "s", 1, ResetPeriod.Daily, null, points: 5));
+            Assert.Throws<ArgumentException>(() => new GoalDefinition("a", "s", 1, ResetPeriod.Daily, null, pointsSignal: "p"));
+        }
+
         private static LoginCalendarDefinition Week(bool repeats = true, bool restarts = false) =>
             new LoginCalendarDefinition("week", Enumerable.Range(1, 7).Select(day => new[] { new Reward("gem", day) }), repeats, restarts);
 

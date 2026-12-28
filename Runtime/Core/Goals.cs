@@ -17,7 +17,10 @@ namespace ShareFeatureKit
     /// </summary>
     public sealed class GoalDefinition
     {
-        public GoalDefinition(string id, string signal, long target, ResetPeriod reset, IEnumerable<Reward> rewards, string group = "")
+        /// <param name="pointsSignal">Sent when the player claims this goal. A quest chest is a goal that listens to it.</param>
+        /// <param name="points">How many points that signal carries.</param>
+        public GoalDefinition(string id, string signal, long target, ResetPeriod reset, IEnumerable<Reward> rewards, string group = "",
+            string pointsSignal = "", long points = 0)
         {
             if (string.IsNullOrEmpty(id)) throw new ArgumentException("A goal needs an id.", nameof(id));
             if (string.IsNullOrEmpty(signal)) throw new ArgumentException($"Goal '{id}' needs a signal.", nameof(signal));
@@ -28,6 +31,10 @@ namespace ShareFeatureKit
             Target = target;
             Reset = reset;
             Group = group ?? "";
+            PointsSignal = pointsSignal ?? "";
+            Points = points;
+            if (points < 0 || points > 0 != PointsSignal.Length > 0)
+                throw new ArgumentException($"Goal '{id}' needs both a points signal and points above zero, or neither.");
             Rewards = (rewards ?? Enumerable.Empty<Reward>()).ToArray();
             foreach (var reward in Rewards) Wallet.Validate(reward.itemId, reward.amount);
         }
@@ -38,6 +45,8 @@ namespace ShareFeatureKit
         public ResetPeriod Reset { get; }
         public string Group { get; }
         public IReadOnlyList<Reward> Rewards { get; }
+        public string PointsSignal { get; }
+        public long Points { get; }
     }
 
     /// <summary>Counts signals towards goals, resets them on time and pays each reward once.</summary>
@@ -113,9 +122,13 @@ namespace ShareFeatureKit
 
             _states[goalId].claimed = true;
             _wallet.AddWithoutSaving(definition.Rewards);
+            // Points are counted before the save, so a crash can't keep the reward and lose the points.
+            var moved = definition.Points > 0 ? Count(definition.PointsSignal, definition.Points) : null;
             _save();
             _wallet.Announce(definition.Rewards);
             Changed?.Invoke(definition);
+            if (moved != null)
+                foreach (var goal in moved) Changed?.Invoke(goal);
             return true;
         }
 
@@ -155,15 +168,24 @@ namespace ShareFeatureKit
         private void OnSignal(string signal, long amount)
         {
             Refresh();
+            var moved = Count(signal, amount);
+            if (moved.Count == 0) return;
+            _markChanged();
+            foreach (var definition in moved) Changed?.Invoke(definition);
+        }
+
+        private List<GoalDefinition> Count(string signal, long amount)
+        {
+            var moved = new List<GoalDefinition>();
             foreach (var definition in _definitions)
             {
                 if (definition.Signal != signal) continue;
                 var state = _states[definition.Id];
                 if (state.claimed || state.progress >= definition.Target) continue;
                 state.progress = amount >= definition.Target - state.progress ? definition.Target : state.progress + amount;
-                _markChanged();
-                Changed?.Invoke(definition);
+                moved.Add(definition);
             }
+            return moved;
         }
 
         private GoalStatus StatusOf(GoalDefinition definition)

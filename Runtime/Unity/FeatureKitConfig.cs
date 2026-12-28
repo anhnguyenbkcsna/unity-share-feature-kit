@@ -21,6 +21,9 @@ namespace ShareFeatureKit
             public long target = 1;
             public ResetPeriod reset;
             public List<Reward> rewards = new List<Reward>();
+            [Tooltip("Optional. Sent when the player claims this goal, such as daily_points. A quest chest is a goal that listens to it.")]
+            public string pointsSignal;
+            public long points;
         }
 
         [Serializable]
@@ -51,7 +54,7 @@ namespace ShareFeatureKit
         {
             var definitions = new KitDefinitions();
             foreach (var entry in goals)
-                definitions.Goals.Add(new GoalDefinition(entry.id, entry.signal, entry.target, entry.reset, entry.rewards, entry.group));
+                definitions.Goals.Add(new GoalDefinition(entry.id, entry.signal, entry.target, entry.reset, entry.rewards, entry.group, entry.pointsSignal, entry.points));
             foreach (var entry in loginCalendars)
                 definitions.LoginCalendars.Add(new LoginCalendarDefinition(entry.id, entry.days.Select(d => d.rewards), entry.repeats, entry.restartsWhenMissed));
 
